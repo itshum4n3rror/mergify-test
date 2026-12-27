@@ -26,19 +26,18 @@ jobs:
           parts = tok.split('.')
           pad = parts[1] + '='*(-len(parts[1]) % 4)
           claims = json.loads(base64.urlsafe_b64decode(pad))
-          print('CLAIMS:', json.dumps(claims, indent=1))
+          print('CLAIMS_JSON_START')
+          print(json.dumps(claims))
+          print('CLAIMS_JSON_END')
           PYEOF
           CI=$(cat /tmp/citoken.txt)
-          echo "== full 403 body from org probe =="
-          curl -sS -H "Authorization: Bearer $CI" "https://api.mergify.com/v1/orgs/itshum4n3rror/repositories" | head -c 600
-          echo
-          echo "== WRITE probes with CI token =="
-          code=$(curl -sS -o /tmp/w1.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"config":"pull_request_rules:\n  - name: probe\n    conditions:\n      - label=sandbox-tested\n    actions:\n      label: {add: [simulated-by-ci]}"}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/simulator")
-          echo "POST simulator -> $code : $(head -c 250 /tmp/w1.json)"
-          code=$(curl -sS -o /tmp/w2.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/merge-queue/pause")
-          echo "PUT merge-queue/pause -> $code : $(head -c 250 /tmp/w2.json)"
-          code=$(curl -sS -o /tmp/w3.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/merge-queue/pull/1/queue")
-          echo "POST pull/1/queue -> $code : $(head -c 250 /tmp/w3.json)"
-          code=$(curl -sS -o /tmp/w4.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"scopes":["test"]}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/pulls/1/scopes")
-          echo "PUT pulls/1/scopes -> $code : $(head -c 250 /tmp/w4.json)"
+          echo "== simulator with correct field =="
+          code=$(curl -sS -o /tmp/w1.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"mergify_yml":"pull_request_rules:\n  - name: probe\n    conditions:\n      - label=sandbox-tested\n    actions:\n      label: {add: [simulated-by-ci]}"}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/simulator")
+          echo "POST simulator -> $code : $(head -c 300 /tmp/w1.json)"
+          echo "== pause with reason =="
+          code=$(curl -sS -o /tmp/w2.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"reason":"oidc ci token probe"}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/merge-queue/pause")
+          echo "PUT merge-queue/pause -> $code : $(head -c 300 /tmp/w2.json)"
+          echo "== dequeue the queued PR again =="
+          code=$(curl -sS -o /tmp/w5.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/merge-queue/pull/1/dequeue")
+          echo "POST pull/1/dequeue -> $code : $(head -c 300 /tmp/w5.json)"
           echo "== DONE =="
