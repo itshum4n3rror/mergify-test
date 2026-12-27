@@ -8,7 +8,7 @@ jobs:
   mint:
     runs-on: ubuntu-latest
     steps:
-      - name: mint exchange and repo-binding probe
+      - name: exchange and test ci_reporting
         run: |
           curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.mergify.com" -o /tmp/tokresp.json
           jq -r .value /tmp/tokresp.json > /tmp/token.txt
@@ -19,20 +19,21 @@ jobs:
           PYEOF
           curl -sS -X POST https://api.mergify.com/v1/ci/oidc/exchange -H "Content-Type: application/json" -d @/tmp/body.json > /tmp/exchange.json
           python3 - <<'PYEOF'
-          import json
+          import json, base64
           d = json.load(open('/tmp/exchange.json'))
-          open('/tmp/citoken.txt','w').write(d.get('token',''))
-          print('EXCHANGE OK, expires_in:', d.get('expires_in'))
+          tok = d.get('token','')
+          open('/tmp/citoken.txt','w').write(tok)
+          parts = tok.split('.')
+          pad = parts[1] + '='*(-len(parts[1]) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(pad))
+          perms = claims.get('permissions',{})
+          print('ci_reporting in token:', perms.get('ci_reporting'))
+          print('total perms:', len(perms))
+          print('write perms:', sorted([k for k,v in perms.items() if v=='write']))
+          print('read perms:', sorted([k for k,v in perms.items() if v=='read']))
           PYEOF
           CI=$(cat /tmp/citoken.txt)
-          probe() {
-            code=$(curl -sS -o /tmp/p.json -w "%{http_code}" -H "Authorization: Bearer $CI" "https://api.mergify.com/$1")
-            echo "$2 [$1] -> $code : $(head -c 220 /tmp/p.json)"
-          }
-          echo "== repo binding probes =="
-          probe "v1/repos/itshum4n3rror/mergify-test/pulls?state=open" "OWN-REPO read"
-          probe "v1/repos/itshum4n3rror/mergify-test-2/pulls?state=open" "OTHER-REPO read"
-          probe "v1/repos/itshum4n3rror/mergify-test-2/logs?per_page=1" "OTHER-REPO logs"
-          code=$(curl -sS -o /tmp/p2.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"reason":"cross-repo write probe"}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test-2/merge-queue/pause")
-          echo "OTHER-REPO write pause -> $code : $(head -c 220 /tmp/p2.json)"
+          echo "== scopes with ci_reporting =="
+          code=$(curl -sS -o /tmp/s.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"scopes":["test"]}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/pulls/1/scopes")
+          echo "PUT pulls/1/scopes -> $code : $(head -c 300 /tmp/s.json)"
           echo "== DONE =="
