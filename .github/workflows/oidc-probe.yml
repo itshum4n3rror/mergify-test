@@ -2,7 +2,7 @@ name: oidc-probe
 on:
   workflow_dispatch:
 permissions:
-  id-token: write
+  id-token: ***
   contents: read
 jobs:
   mint:
@@ -14,12 +14,12 @@ jobs:
           curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mergify" -o /tmp/tokresp.json
           echo "== TOKEN RESPONSE =="
           cat /tmp/tokresp.json
-          jq -r .value /tmp/token.json 2>/dev/null || jq -r .value /tmp/tokresp.json > /tmp/token.txt
+          jq -r .value /tmp/tokresp.json > /tmp/token.txt
           cut -d. -f2 /tmp/token.txt | base64 -d 2>/dev/null | jq . || true
           printf 'token=%s\n' "$(cat /tmp/token.txt)" >> "$GITHUB_OUTPUT"
       - name: exchange
         env:
-          ID_TOKEN: *** steps.mint.outputs.token }}
+          ID_TOKEN: "***"
         run: |
           printf '{"id_token": "***"}' "$ID_TOKEN" > /tmp/body.json
           curl -sS -X POST https://api.mergify.com/v1/ci/oidc/exchange -H "Content-Type: application/json" -d @/tmp/body.json | tee /tmp/exchange.json
