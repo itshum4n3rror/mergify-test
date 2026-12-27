@@ -14,7 +14,7 @@ jobs:
           jq -r .value /tmp/tokresp.json > /tmp/token.txt
           read -r TOKEN < /tmp/token.txt
           echo "TOKEN_LEN=${#TOKEN}"
-          printf '{"id_token": "$TOKEN"}' "$TOKEN" > /tmp/body.json
+          jq -n --arg t "$TOKEN" '{id_token: ***' > /tmp/body.json
           echo "BODY_LEN=$(wc -c < /tmp/body.json)"
           curl -sS -X POST https://api.mergify.com/v1/ci/oidc/exchange -H "Content-Type: application/json" -d @/tmp/body.json | tee /tmp/exchange.json
           echo
