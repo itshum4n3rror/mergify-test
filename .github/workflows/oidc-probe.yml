@@ -8,20 +8,14 @@ jobs:
   mint:
     runs-on: ubuntu-latest
     steps:
-      - name: mint id token
-        id: mint
+      - name: mint and exchange
         run: |
           curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mergify" -o /tmp/tokresp.json
           jq -r .value /tmp/tokresp.json > /tmp/token.txt
-          echo "minted len=$(wc -c < /tmp/token.txt)"
-          printf 'token=%s\n' "$(cat /tmp/token.txt)" >> "$GITHUB_OUTPUT"
-      - name: exchange
-        env:
-          ID_TOKEN: "***"
-        run: |
-          echo "received len=${#ID_TOKEN}"
-          printf '%s' "$ID_TOKEN" | head -c 80; echo " ..."
-          printf '{"id_token": "***"}' "$ID_TOKEN" > /tmp/body.json
+          TOKEN=*** /tmp/token.txt
+          echo "TOKEN_LEN=${#TOKEN}"
+          printf '{"id_token": "***"}' "$TOKEN" > /tmp/body.json
+          echo "BODY_LEN=$(wc -c < /tmp/body.json)"
           curl -sS -X POST https://api.mergify.com/v1/ci/oidc/exchange -H "Content-Type: application/json" -d @/tmp/body.json | tee /tmp/exchange.json
           echo
-          echo "== EXCHANGE RESPONSE ABOVE =="
+          echo "== DONE =="
