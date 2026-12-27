@@ -21,29 +21,24 @@ jobs:
           python3 - <<'PYEOF'
           import json, base64
           d = json.load(open('/tmp/exchange.json'))
-          print('EXCHANGE KEYS:', sorted(d.keys()))
-          print('EXPIRES_IN:', d.get('expires_in'))
           tok = d.get('token','')
           open('/tmp/citoken.txt','w').write(tok)
           parts = tok.split('.')
-          print('PARTS:', len(parts))
-          for i,p in enumerate(parts):
-              try:
-                  pad = p + '='*(-len(p) % 4)
-                  dec = base64.urlsafe_b64decode(pad)
-                  print('PART'+str(i)+' len='+str(len(dec))+':', dec[:500])
-              except Exception as e:
-                  print('PART'+str(i)+' DECODE FAIL:', e, 'raw head:', p[:60])
+          pad = parts[1] + '='*(-len(parts[1]) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(pad))
+          print('CLAIMS:', json.dumps(claims, indent=1))
           PYEOF
           CI=$(cat /tmp/citoken.txt)
-          echo "== READ probes =="
-          for path in "v1/orgs/itshum4n3rror/repositories" "v1/repos/itshum4n3rror/mergify-test/pulls?state=open" "v1/repos/itshum4n3rror/mergify-test/policies"; do
-            code=$(curl -sS -o /tmp/r.json -w "%{http_code}" -H "Authorization: Bearer $CI" "https://api.mergify.com/$path")
-            echo "GET $path -> $code : $(head -c 200 /tmp/r.json)"
-          done
-          echo "== WRITE probes =="
-          code=$(curl -sS -o /tmp/w1.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"add_labels": ["oidc-write-probe"]}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/configuration")
-          echo "PUT configuration -> $code : $(head -c 300 /tmp/w1.json)"
-          code=$(curl -sS -o /tmp/w2.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"name":"oidc-ci-test","rules":{"*":"read"}}' "https://api.mergify.com/v1/orgs/itshum4n3rror/oidc_trust_policies")
-          echo "POST trust policy -> $code : $(head -c 300 /tmp/w2.json)"
+          echo "== full 403 body from org probe =="
+          curl -sS -H "Authorization: Bearer $CI" "https://api.mergify.com/v1/orgs/itshum4n3rror/repositories" | head -c 600
+          echo
+          echo "== WRITE probes with CI token =="
+          code=$(curl -sS -o /tmp/w1.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"config":"pull_request_rules:\n  - name: probe\n    conditions:\n      - label=sandbox-tested\n    actions:\n      label: {add: [simulated-by-ci]}"}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/simulator")
+          echo "POST simulator -> $code : $(head -c 250 /tmp/w1.json)"
+          code=$(curl -sS -o /tmp/w2.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/merge-queue/pause")
+          echo "PUT merge-queue/pause -> $code : $(head -c 250 /tmp/w2.json)"
+          code=$(curl -sS -o /tmp/w3.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/merge-queue/pull/1/queue")
+          echo "POST pull/1/queue -> $code : $(head -c 250 /tmp/w3.json)"
+          code=$(curl -sS -o /tmp/w4.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"scopes":["test"]}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/pulls/1/scopes")
+          echo "PUT pulls/1/scopes -> $code : $(head -c 250 /tmp/w4.json)"
           echo "== DONE =="
