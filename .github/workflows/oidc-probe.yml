@@ -8,14 +8,13 @@ jobs:
   mint:
     runs-on: ubuntu-latest
     steps:
-      - name: mint and exchange
+      - name: mint exchange and probe with CI token
         run: |
           curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.mergify.com" -o /tmp/tokresp.json
           jq -r .value /tmp/tokresp.json > /tmp/token.txt
           python3 - <<'PYEOF'
           import json
           tok = open('/tmp/token.txt').read().strip()
-          print('TOKEN_LEN=' + str(len(tok)))
           json.dump({'id_token': tok}, open('/tmp/body.json', 'w'))
           PYEOF
           curl -sS -X POST https://api.mergify.com/v1/ci/oidc/exchange -H "Content-Type: application/json" -d @/tmp/body.json > /tmp/exchange.json
@@ -23,14 +22,28 @@ jobs:
           import json, base64
           d = json.load(open('/tmp/exchange.json'))
           print('EXCHANGE KEYS:', sorted(d.keys()))
-          tok = d.get('token') or d.get('access_token') or ''
-          if tok:
-              parts = tok.split('.')
-              print('CI TOKEN parts:', len(parts))
-              for i,p in enumerate(parts[:2]):
+          print('EXPIRES_IN:', d.get('expires_in'))
+          tok = d.get('token','')
+          open('/tmp/citoken.txt','w').write(tok)
+          parts = tok.split('.')
+          print('PARTS:', len(parts))
+          for i,p in enumerate(parts):
+              try:
                   pad = p + '='*(-len(p) % 4)
-                  print('PART'+str(i)+':', base64.urlsafe_b64decode(pad).decode()[:600])
-          else:
-              print(json.dumps(d)[:800])
+                  dec = base64.urlsafe_b64decode(pad)
+                  print('PART'+str(i)+' len='+str(len(dec))+':', dec[:500])
+              except Exception as e:
+                  print('PART'+str(i)+' DECODE FAIL:', e, 'raw head:', p[:60])
           PYEOF
+          CI=$(cat /tmp/citoken.txt)
+          echo "== READ probes =="
+          for path in "v1/orgs/itshum4n3rror/repositories" "v1/repos/itshum4n3rror/mergify-test/pulls?state=open" "v1/repos/itshum4n3rror/mergify-test/policies"; do
+            code=$(curl -sS -o /tmp/r.json -w "%{http_code}" -H "Authorization: Bearer $CI" "https://api.mergify.com/$path")
+            echo "GET $path -> $code : $(head -c 200 /tmp/r.json)"
+          done
+          echo "== WRITE probes =="
+          code=$(curl -sS -o /tmp/w1.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"add_labels": ["oidc-write-probe"]}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/configuration")
+          echo "PUT configuration -> $code : $(head -c 300 /tmp/w1.json)"
+          code=$(curl -sS -o /tmp/w2.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"name":"oidc-ci-test","rules":{"*":"read"}}' "https://api.mergify.com/v1/orgs/itshum4n3rror/oidc_trust_policies")
+          echo "POST trust policy -> $code : $(head -c 300 /tmp/w2.json)"
           echo "== DONE =="
