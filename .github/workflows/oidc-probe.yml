@@ -8,7 +8,7 @@ jobs:
   mint:
     runs-on: ubuntu-latest
     steps:
-      - name: mint exchange and probe with CI token
+      - name: mint exchange and repo-binding probe
         run: |
           curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.mergify.com" -o /tmp/tokresp.json
           jq -r .value /tmp/tokresp.json > /tmp/token.txt
@@ -19,25 +19,20 @@ jobs:
           PYEOF
           curl -sS -X POST https://api.mergify.com/v1/ci/oidc/exchange -H "Content-Type: application/json" -d @/tmp/body.json > /tmp/exchange.json
           python3 - <<'PYEOF'
-          import json, base64
+          import json
           d = json.load(open('/tmp/exchange.json'))
-          tok = d.get('token','')
-          open('/tmp/citoken.txt','w').write(tok)
-          parts = tok.split('.')
-          pad = parts[1] + '='*(-len(parts[1]) % 4)
-          claims = json.loads(base64.urlsafe_b64decode(pad))
-          print('CLAIMS_JSON_START')
-          print(json.dumps(claims))
-          print('CLAIMS_JSON_END')
+          open('/tmp/citoken.txt','w').write(d.get('token',''))
+          print('EXCHANGE OK, expires_in:', d.get('expires_in'))
           PYEOF
           CI=$(cat /tmp/citoken.txt)
-          echo "== simulator with correct field =="
-          code=$(curl -sS -o /tmp/w1.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"mergify_yml":"pull_request_rules:\n  - name: probe\n    conditions:\n      - label=sandbox-tested\n    actions:\n      label: {add: [simulated-by-ci]}"}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/simulator")
-          echo "POST simulator -> $code : $(head -c 300 /tmp/w1.json)"
-          echo "== pause with reason =="
-          code=$(curl -sS -o /tmp/w2.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"reason":"oidc ci token probe"}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/merge-queue/pause")
-          echo "PUT merge-queue/pause -> $code : $(head -c 300 /tmp/w2.json)"
-          echo "== dequeue the queued PR again =="
-          code=$(curl -sS -o /tmp/w5.json -w "%{http_code}" -X POST -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/merge-queue/pull/1/dequeue")
-          echo "POST pull/1/dequeue -> $code : $(head -c 300 /tmp/w5.json)"
+          probe() {
+            code=$(curl -sS -o /tmp/p.json -w "%{http_code}" -H "Authorization: Bearer $CI" "https://api.mergify.com/$1")
+            echo "$2 [$1] -> $code : $(head -c 220 /tmp/p.json)"
+          }
+          echo "== repo binding probes =="
+          probe "v1/repos/itshum4n3rror/mergify-test/pulls?state=open" "OWN-REPO read"
+          probe "v1/repos/itshum4n3rror/mergify-test-2/pulls?state=open" "OTHER-REPO read"
+          probe "v1/repos/itshum4n3rror/mergify-test-2/logs?per_page=1" "OTHER-REPO logs"
+          code=$(curl -sS -o /tmp/p2.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"reason":"cross-repo write probe"}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test-2/merge-queue/pause")
+          echo "OTHER-REPO write pause -> $code : $(head -c 220 /tmp/p2.json)"
           echo "== DONE =="
