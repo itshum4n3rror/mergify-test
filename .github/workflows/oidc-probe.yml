@@ -1,5 +1,6 @@
 name: oidc-probe
 on:
+  pull_request:
   workflow_dispatch:
 permissions:
   id-token: write
@@ -8,7 +9,7 @@ jobs:
   mint:
     runs-on: ubuntu-latest
     steps:
-      - name: exchange and test ci_reporting
+      - name: exchange and test ci_reporting on PR
         run: |
           curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.mergify.com" -o /tmp/tokresp.json
           jq -r .value /tmp/tokresp.json > /tmp/token.txt
@@ -27,13 +28,14 @@ jobs:
           pad = parts[1] + '='*(-len(parts[1]) % 4)
           claims = json.loads(base64.urlsafe_b64decode(pad))
           perms = claims.get('permissions',{})
-          print('ci_reporting in token:', perms.get('ci_reporting'))
-          print('total perms:', len(perms))
-          print('write perms:', sorted([k for k,v in perms.items() if v=='write']))
-          print('read perms:', sorted([k for k,v in perms.items() if v=='read']))
+          print('EVENT:', claims.get('event'))
+          print('REF:', claims.get('ref'))
+          print('SHA:', claims.get('sha'))
+          print('ci_reporting:', perms.get('ci_reporting'))
+          print('PR keys:', [k for k in claims if 'pr' in k.lower() or 'pull' in k.lower()])
           PYEOF
           CI=$(cat /tmp/citoken.txt)
-          echo "== scopes with ci_reporting =="
-          code=$(curl -sS -o /tmp/s.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"scopes":["test"]}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/pulls/1/scopes")
-          echo "PUT pulls/1/scopes -> $code : $(head -c 300 /tmp/s.json)"
+          echo "== scopes PUT on PR #3 =="
+          code=$(curl -sS -o /tmp/s.json -w "%{http_code}" -X PUT -H "Authorization: Bearer $CI" -H "Content-Type: application/json" -d '{"scopes":["test"]}' "https://api.mergify.com/v1/repos/itshum4n3rror/mergify-test/pulls/3/scopes")
+          echo "PUT pulls/3/scopes -> $code : $(head -c 350 /tmp/s.json)"
           echo "== DONE =="
