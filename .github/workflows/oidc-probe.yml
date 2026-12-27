@@ -10,7 +10,7 @@ jobs:
     steps:
       - name: mint and exchange
         run: |
-          curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mergify" -o /tmp/tokresp.json
+          curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.mergify.com" -o /tmp/tokresp.json
           jq -r .value /tmp/tokresp.json > /tmp/token.txt
           python3 - <<'PYEOF'
           import json
@@ -18,7 +18,19 @@ jobs:
           print('TOKEN_LEN=' + str(len(tok)))
           json.dump({'id_token': tok}, open('/tmp/body.json', 'w'))
           PYEOF
-          echo "BODY_LEN=$(wc -c < /tmp/body.json)"
-          curl -sS -X POST https://api.mergify.com/v1/ci/oidc/exchange -H "Content-Type: application/json" -d @/tmp/body.json | tee /tmp/exchange.json
-          echo
+          curl -sS -X POST https://api.mergify.com/v1/ci/oidc/exchange -H "Content-Type: application/json" -d @/tmp/body.json > /tmp/exchange.json
+          python3 - <<'PYEOF'
+          import json, base64
+          d = json.load(open('/tmp/exchange.json'))
+          print('EXCHANGE KEYS:', sorted(d.keys()))
+          tok = d.get('token') or d.get('access_token') or ''
+          if tok:
+              parts = tok.split('.')
+              print('CI TOKEN parts:', len(parts))
+              for i,p in enumerate(parts[:2]):
+                  pad = p + '='*(-len(p) % 4)
+                  print('PART'+str(i)+':', base64.urlsafe_b64decode(pad).decode()[:600])
+          else:
+              print(json.dumps(d)[:800])
+          PYEOF
           echo "== DONE =="
