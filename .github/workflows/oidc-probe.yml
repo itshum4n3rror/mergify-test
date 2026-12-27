@@ -10,9 +10,12 @@ jobs:
     steps:
       - name: mint and exchange
         run: |
+          echo "== SCRIPT DUMP =="
+          cat -A "$0" | head -30
+          echo "== END DUMP =="
           curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mergify" -o /tmp/tokresp.json
           jq -r .value /tmp/tokresp.json > /tmp/token.txt
-          TOKEN=*** /tmp/token.txt
+          read -r TOKEN < /tmp/token.txt
           echo "TOKEN_LEN=${#TOKEN}"
           printf '{"id_token": "***"}' "$TOKEN" > /tmp/body.json
           echo "BODY_LEN=$(wc -c < /tmp/body.json)"
